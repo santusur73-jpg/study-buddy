@@ -365,17 +365,32 @@ $('noteadd').onclick=function(){var v=$('notein').value.trim();if(!v)return;var 
 $('notein').onkeydown=function(e){if(e.key==='Enter')$('noteadd').click()};
 var smp=null,quiz=null;
 try{if(window.claude&&claude.use)claude.use('sample').then(function(x){smp=x;aiUI()},function(){aiUI()})}catch(e){}
-function aiUI(){var ok=!!smp;$('aiask').disabled=!ok;$('qday').disabled=!ok;$('qweek').disabled=!ok;$('ainote').textContent=ok?'Answers come from Claude. Double-check important facts.':'The AI helper and quizzes work when this page is opened in Claude.'}
+function aiUI(){var ok=!!smp;$('aiask').disabled=!ok;$('ainote').textContent=ok?'Answers come from Claude. Double-check important facts.':'The AI helper works when this page is opened in Claude. Quizzes here are self-check cards, no AI needed.'}
 $('aiask').onclick=function(){var q=$('aiq').value.trim();if(!q||!smp)return;var p=P(),cs=s.subs[s.sub],out=$('aiout');out.textContent='Thinking…';$('aiask').disabled=true;
 smp('You are '+p.name+', a '+p.pers+' study-buddy pet helping a school student'+(cs?' who is studying '+cs.n:'')+'. Stay a little in that personality, but be accurate and clear. Explain step by step in simple words, under 150 words, then end with one short check question. Student asks: '+q,{modelTier:'quick',onText:function(r){out.textContent=r.text}}).then(function(r){out.textContent=r.text;sfx('pop')}).catch(function(e){out.textContent=e&&e.code==='rate_limited'?'Too many questions. Wait a minute and try again.':'Couldn’t get an answer. Try again.'}).then(function(){aiUI()})};
 function topics(days){var tx=[],sj={};days.forEach(function(d){(s.notes[d]||[]).forEach(function(n){tx.push(n)});var o=s.log[d]||{};for(var k in o)sj[k]=1});var ks=Object.keys(sj);return((tx.length?'Notes: '+tx.join('; ')+'. ':'')+(ks.length?'Subjects: '+ks.join(', ')+'.':''))||('Subjects: '+s.subs.map(function(x){return x.n}).join(', ')+'.')}
-function startQuiz(kind){if(!smp)return;var days=kind==='week'?lastDays(7):[today()],n=kind==='week'?8:5,box=$('qbox');box.textContent='Making your quiz…';
+function startQuiz(kind){if(!smp){recall(kind);return}var days=kind==='week'?lastDays(7):[today()],n=kind==='week'?8:5,box=$('qbox');box.textContent='Making your quiz…';
 smp.json('Write a '+n+'-question multiple-choice quiz for a high-school student about what they studied. '+topics(days)+' If the notes are vague, ask core concept questions about those subjects. Return ONLY JSON like {"questions":[{"q":"question","options":["a","b","c","d"],"answer":0,"why":"one short sentence"}]} with exactly 4 options and answer as the index of the correct option.',{modelTier:'default',cache:false}).then(function(r){var qs=((r&&r.questions)||[]).filter(function(x){return x&&x.q&&Array.isArray(x.options)&&x.options.length>=2&&typeof x.answer==='number'});if(!qs.length)throw 0;quiz={kind:kind,qs:qs,i:0,c:0};showQ()}).catch(function(){box.textContent='Couldn’t make a quiz right now. Try again in a bit.'})}
 function showQ(){var box=$('qbox'),q=quiz.qs[quiz.i],h=document.createElement('h3');box.innerHTML='';
 if(!q){var ratio=quiz.c/quiz.qs.length;h.textContent='Score: '+quiz.c+' / '+quiz.qs.length+(ratio>=.8?' 🔥':ratio>=.5?' 👍':' keep going 💪');box.appendChild(h);s.scores.push({d:today(),k:quiz.kind,c:quiz.c,n:quiz.qs.length});s.scores=s.scores.slice(-20);speak(ratio>=.8?'proud':ratio>=.5?'study':'happy');sfx(ratio>=.5?'done':'pop');setAct(ratio>=.8?'dance':'idle',4000);save();render();quiz=null;return}
 h.textContent=(quiz.i+1)+'/'+quiz.qs.length+'  '+q.q;box.appendChild(h);
 var os=q.options.map(function(t,i){return{t:String(t),ok:i===q.answer}}).sort(function(){return Math.random()-.5}),why=document.createElement('p'),done=false;why.className='qwhy';
 os.forEach(function(o){var b=document.createElement('button');b.className='opt';b.textContent=o.t;if(o.ok)b.dataset.ok='1';b.onclick=function(){if(done)return;done=true;if(o.ok){quiz.c++;sfx('study')}else{b.className='opt no';sfx('rest')};var all=box.querySelectorAll('.opt');for(var i=0;i<all.length;i++)if(all[i].dataset.ok)all[i].className='opt ok';why.textContent=String(q.why||'');var nx=document.createElement('button');nx.textContent=quiz.i+1<quiz.qs.length?'Next':'See score';nx.onclick=function(){quiz.i++;showQ()};box.appendChild(nx)};box.appendChild(b)});box.appendChild(why)}
+function recall(kind){var days=kind==='week'?lastDays(7):[today()],it=[];days.forEach(function(d){(s.notes[d]||[]).forEach(function(n){it.push(n)})});
+if(!it.length){var sj={};days.forEach(function(d){var o=s.log[d]||{};for(var k in o)sj[k]=1});it=Object.keys(sj)}
+if(!it.length)it=s.subs.map(function(x){return x.n});
+it=it.sort(function(){return Math.random()-.5}).slice(0,kind==='week'?10:6);
+quiz={kind:kind,it:it,i:0,c:0,fz:[]};showR()}
+function showR(){var box=$('qbox'),h=document.createElement('h3');box.innerHTML='';
+if(quiz.i>=quiz.it.length){var ratio=quiz.c/quiz.it.length;h.textContent='Got '+quiz.c+' of '+quiz.it.length+(ratio>=.8?' 🔥':ratio>=.5?' 👍':' keep going 💪');box.appendChild(h);
+if(quiz.fz.length){var p=document.createElement('p');p.className='qwhy';p.textContent='Review next: '+quiz.fz.join(', ');box.appendChild(p)}
+s.scores.push({d:today(),k:quiz.kind,c:quiz.c,n:quiz.it.length});s.scores=s.scores.slice(-20);speak(ratio>=.8?'proud':ratio>=.5?'study':'happy');sfx(ratio>=.5?'done':'pop');setAct(ratio>=.8?'dance':'idle',4000);save();render();quiz=null;return}
+h.textContent=(quiz.i+1)+'/'+quiz.it.length+'  Explain: '+quiz.it[quiz.i];box.appendChild(h);
+var p2=document.createElement('p');p2.className='qwhy';p2.textContent='Say it out loud or write it down first. No peeking!';box.appendChild(p2);
+var row=document.createElement('div');row.className='btns';
+var a=document.createElement('button'),b=document.createElement('button');a.textContent='Got it ✅';b.textContent='Still fuzzy 🤔';
+a.onclick=function(){quiz.c++;sfx('study');quiz.i++;showR()};b.onclick=function(){quiz.fz.push(quiz.it[quiz.i]);sfx('rest');quiz.i++;showR()};
+row.appendChild(a);row.appendChild(b);box.appendChild(row)}
 $('qday').onclick=function(){startQuiz('day')};$('qweek').onclick=function(){startQuiz('week')};
 aiUI();
 var sc=$('scrim'),bt=0;
